@@ -1,6 +1,5 @@
 package com.example.market_app.file.model;
 
-import com.example.market_app.items.model.Item;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -22,7 +21,4 @@ public class File {
     private String fileUrl;
 
     private String filename;
-
-    @OneToOne
-    private Item item;
 }

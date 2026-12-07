@@ -32,7 +32,6 @@ public class FileServiceTest {
 
         assertNotNull(saved);
         assertTrue(saved.getFilename().contains("test2.jpeg"));
-        assertEquals(2, saved.getItem().getId());
     }
 
     @Test
@@ -46,20 +45,5 @@ public class FileServiceTest {
 
         assertNotNull(saved);
         assertTrue(saved.getFilename().contains("test2.jpeg"));
-        assertEquals(1, saved.getItem().getId());
-    }
-
-    @Test
-    public void get_shouldReturnSavedFile() {
-        var saved = fileService.save(2L, MOCK_MULTIPART);
-
-        assertNotNull(saved);
-        assertTrue(saved.getFilename().contains("test2.jpeg"));
-        assertEquals(2, saved.getItem().getId());
-    }
-
-    @Test
-    public void get_shouldThrowExceptionIfItemNotFound() {
-        assertThrows(NotFoundException.class, () -> fileService.get(999L));
     }
 }
