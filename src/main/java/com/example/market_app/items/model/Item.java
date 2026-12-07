@@ -1,6 +1,6 @@
 package com.example.market_app.items.model;
 
-import com.example.market_app.file.model.File;
+import com.example.market_app.files.model.File;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Data;

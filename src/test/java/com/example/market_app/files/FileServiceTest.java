@@ -1,7 +1,7 @@
-package com.example.market_app.file;
+package com.example.market_app.files;
 
 import com.example.market_app.exception.NotFoundException;
-import com.example.market_app.file.service.FileService;
+import com.example.market_app.files.service.FileService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;

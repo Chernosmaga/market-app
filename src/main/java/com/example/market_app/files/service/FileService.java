@@ -1,6 +1,6 @@
-package com.example.market_app.file.service;
+package com.example.market_app.files.service;
 
-import com.example.market_app.file.model.File;
+import com.example.market_app.files.model.File;
 import org.springframework.web.multipart.MultipartFile;
 
 public interface FileService {

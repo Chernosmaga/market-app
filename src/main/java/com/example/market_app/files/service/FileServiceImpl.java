@@ -1,7 +1,7 @@
-package com.example.market_app.file.service;
+package com.example.market_app.files.service;
 
 import com.example.market_app.client.StorageApi;
-import com.example.market_app.file.model.File;
+import com.example.market_app.files.model.File;
 import com.example.market_app.items.model.Item;
 import com.example.market_app.items.repository.ItemRepository;
 import com.example.market_app.utils.UtilService;

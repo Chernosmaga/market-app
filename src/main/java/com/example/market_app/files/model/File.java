@@ -1,4 +1,4 @@
-package com.example.market_app.file.model;
+package com.example.market_app.files.model;
 
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;

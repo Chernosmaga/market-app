@@ -1,4 +1,4 @@
-package com.example.market_app.item;
+package com.example.market_app.items;
 
 import com.example.market_app.exception.DataViolationException;
 import com.example.market_app.exception.NotFoundException;
@@ -138,7 +138,6 @@ public class ItemServiceTest {
         assertEquals(3, items.items().getFirst().getFirst().count());
         assertEquals(1000, response.total());
         assertEquals(2, response.items().size());
-
     }
 
     @Test
