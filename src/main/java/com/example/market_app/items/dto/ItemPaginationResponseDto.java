@@ -5,7 +5,7 @@ import com.example.market_app.enums.SortType;
 import java.util.List;
 
 public record ItemPaginationResponseDto(
-        List<ItemResponseDto> items,
+        List<List<ItemResponseDto>> items,
         String search,
         SortType sort,
         PaginationResponseDto paging) {}
