@@ -27,6 +27,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.stream.Collectors;
 
 import static com.example.market_app.enums.ActionType.MINUS;
 
@@ -76,8 +77,9 @@ public class ItemServiceImpl implements ItemService {
 
     @Override
     @Transactional(rollbackFor = DataViolationException.class)
-    public void buy(String sessionId) {
+    public Long buy(String sessionId) {
         lock.lock();
+        Long orderId;
         try {
             List<Item> items = carts.get(sessionId);
             if (items == null) throw new DataViolationException("Cart is empty");
@@ -85,11 +87,13 @@ public class ItemServiceImpl implements ItemService {
             order.setItems(items);
             order.setTotal(items.stream().mapToLong(Item::getPrice).sum());
 
-            orderRepository.save(order);
+            Order saved = orderRepository.save(order);
+            orderId = saved.getId();
             carts.remove(sessionId);
         } finally {
             lock.unlock();
         }
+        return orderId;
     }
 
     private ItemPaginationResponseDto searchItems(String search, SortType sortType, int pageNumber, int pageSize) {
@@ -136,7 +140,7 @@ public class ItemServiceImpl implements ItemService {
         if (items == null) return new CartResponseDto(List.of(), 0L);
 
         return new CartResponseDto(
-                items.stream().map(itemMapper::toItemResponseDto).toList(),
+                items.stream().map(itemMapper::toItemResponseDto).collect(Collectors.toCollection(ArrayList::new)),
                 items.stream().mapToLong(Item::getPrice).sum());
     }
 

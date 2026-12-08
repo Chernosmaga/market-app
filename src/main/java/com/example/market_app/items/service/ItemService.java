@@ -23,5 +23,5 @@ public interface ItemService {
 
     CartResponseDto modifyItemsQuantityInCart(String sessionId, Long id, ActionType actionType);
 
-    void buy(String sessionId);
+    Long buy(String sessionId);
 }
