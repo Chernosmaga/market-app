@@ -11,9 +11,9 @@ import java.util.Optional;
 
 @Repository
 public interface OrderRepository extends JpaRepository<Order, Long> {
-    @Query("select o from Order o join fetch o.items")
+    @Query("select o from Order o join fetch o.items oi join fetch oi.item")
     List<Order> findAllOrders();
 
-    @Query("select o from Order o join fetch o.items")
+    @Query("select o from Order o join fetch o.items oi join fetch oi.item where o.id = :orderId")
     Optional<Order> findWithItems(@Param("orderId") Long orderId);
 }

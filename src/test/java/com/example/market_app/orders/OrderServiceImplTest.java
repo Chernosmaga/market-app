@@ -6,6 +6,7 @@ import com.example.market_app.orders.service.OrderService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.jdbc.Sql;
 
 import static com.example.market_app.enums.ActionType.PLUS;
@@ -14,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @SpringBootTest
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class OrderServiceImplTest {
     private final OrderService orderService;
     private final ItemService itemService;
@@ -49,7 +51,6 @@ class OrderServiceImplTest {
         itemService.modifyQuantity("3", 1L, "umb", ALPHA, 1, 5, PLUS);
         itemService.buy("3");
         var orders = orderService.getAll();
-        System.out.println(orders);
         var orderId = orders.getFirst().id();
         var returned = orderService.get(orderId, false);
 

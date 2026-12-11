@@ -1,6 +1,5 @@
 package com.example.market_app.orders.model;
 
-import com.example.market_app.items.model.Item;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -24,7 +23,7 @@ public class Order {
     @JoinTable(name = "orders_items",
             joinColumns = @JoinColumn(name = "order_id"),
             inverseJoinColumns = @JoinColumn(name = "item_id"))
-    private List<Item> items;
+    private List<OrderItem> items;
 
     private Long total;
 }
