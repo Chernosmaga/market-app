@@ -6,14 +6,15 @@ import com.example.market_app.items.service.ItemService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.jdbc.Sql;
 
-import static com.example.market_app.enums.ActionType.MINUS;
-import static com.example.market_app.enums.ActionType.PLUS;
+import static com.example.market_app.enums.ActionType.*;
 import static com.example.market_app.enums.SortType.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 public class ItemServiceTest {
     private final ItemService itemService;
 
@@ -100,6 +101,23 @@ public class ItemServiceTest {
     }
 
     @Test
+    public void modifyQuantity_shouldDeleteAllItemsFromCart() {
+        itemService.modifyQuantity("2", 1L, "umb", ALPHA, 1, 5, PLUS);
+        itemService.modifyQuantity("2", 2L, "cap", ALPHA, 1, 5, PLUS);
+        var cart = itemService.getItemsInCart("2");
+
+        assertEquals(2, cart.items().size());
+        assertEquals(1300, cart.total());
+
+        itemService.modifyQuantity("2", 1L, "umb", ALPHA, 1, 5, DELETE);
+        itemService.modifyQuantity("2", 2L, "cap", ALPHA, 1, 5, DELETE);
+        var updatedCart = itemService.getItemsInCart("2");
+
+        assertEquals(0, updatedCart.items().size());
+        assertEquals(0, updatedCart.total());
+    }
+
+    @Test
     public void getItemsInCart_shouldReturnZeroItemsInCart() {
         var response = itemService.getItemsInCart("1");
 
@@ -118,6 +136,23 @@ public class ItemServiceTest {
     }
 
     @Test
+    public void modifyItemsQuantityInCart_shouldDeleteAllItemsInCart() {
+        itemService.modifyItemsQuantityInCart("2", 1L, PLUS);
+        itemService.modifyItemsQuantityInCart("2", 2L, PLUS);
+        var cart = itemService.getItemsInCart("2");
+
+        assertEquals(2, cart.items().size());
+        assertEquals(1300, cart.total());
+
+        itemService.modifyItemsQuantityInCart("2", 1L, DELETE);
+        itemService.modifyItemsQuantityInCart("2", 2L, DELETE);
+        var updatedCart = itemService.getItemsInCart("2");
+
+        assertEquals(0, updatedCart.items().size());
+        assertEquals(0, updatedCart.total());
+    }
+
+    @Test
     @Sql(statements = "update items i set i.count = 5 where i.id = 1")
     public void modifyItemsQuantityInCart_shouldIncreaseItemsInCartByOne() {
         var response = itemService.modifyItemsQuantityInCart("4", 1L, PLUS);
@@ -131,13 +166,17 @@ public class ItemServiceTest {
     @Test
     @Sql(statements = "update items i set i.count = 5 where i.id = 1")
     public void modifyItemsQuantityInCart_shouldDecreaseItemsInCartByTwo() {
-        itemService.modifyQuantity("1", 1L, "umb", ALPHA, 1, 5, PLUS);
-        var response = itemService.modifyItemsQuantityInCart("1", 1L, PLUS);
+        itemService.modifyItemsQuantityInCart("1", 1L, PLUS);
+        itemService.modifyItemsQuantityInCart("1", 1L, PLUS);
+        itemService.modifyItemsQuantityInCart("1", 1L, PLUS);
+
+        itemService.modifyItemsQuantityInCart("1", 1L, MINUS);
+        var response = itemService.modifyItemsQuantityInCart("1", 1L, MINUS);
         var items = itemService.search("umbrella", ALPHA, 1, 5);
 
-        assertEquals(3, items.items().getFirst().getFirst().count());
-        assertEquals(1000, response.total());
-        assertEquals(2, response.items().size());
+        assertEquals(4, items.items().getFirst().getFirst().count());
+        assertEquals(500, response.total());
+        assertEquals(1, response.items().size());
     }
 
     @Test
@@ -146,7 +185,7 @@ public class ItemServiceTest {
         itemService.modifyQuantity("3", 1L, "umb", ALPHA, 1, 5, PLUS);
         var cart = itemService.getItemsInCart("3");
 
-        assertEquals(2, cart.items().size());
+        assertEquals(1, cart.items().size());
         assertEquals(1000, cart.total());
 
         itemService.buy("3");
@@ -158,6 +197,8 @@ public class ItemServiceTest {
 
     @Test
     public void buy_shouldThrowExceptionIfCartIsEmpty() {
+        itemService.modifyQuantity("3", 1L, "umb", ALPHA, 1, 5, DELETE);
+
         assertThrows(DataViolationException.class, () -> itemService.buy("3"));
     }
 }

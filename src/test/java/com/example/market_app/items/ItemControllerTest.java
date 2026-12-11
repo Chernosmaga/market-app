@@ -193,7 +193,7 @@ public class ItemControllerTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/items?search=&sort=NO&pageNumber=1&pageSize=5"));
 
-        verify(itemService).modifyQuantity("1", 1L, "", NO, 1, 5, PLUS);
+        verify(itemService).modifyQuantity("2", 1L, "", NO, 1, 5, PLUS);
     }
 
     @Test
