@@ -38,10 +38,12 @@ create table orders_items (
 create table order_items (
     id bigserial not null,
     item_id bigint,
+    order_id bigint,
     price_at_purchase bigint,
     quantity int,
     total bigint default 0,
     purchased_at timestamp,
     primary key (id),
-    constraint fk_order_items foreign key (item_id) references items(id) on delete cascade
+    constraint fk_order_items foreign key (item_id) references items(id) on delete cascade,
+    constraint fk_order_orders foreign key (order_id) references orders(id) on delete cascade
 );
