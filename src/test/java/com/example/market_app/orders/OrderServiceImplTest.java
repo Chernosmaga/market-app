@@ -7,12 +7,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.annotation.DirtiesContext;
-import org.springframework.test.context.jdbc.Sql;
+import reactor.core.publisher.Mono;
+import reactor.test.StepVerifier;
 
 import static com.example.market_app.enums.ActionType.PLUS;
 import static com.example.market_app.enums.SortType.ALPHA;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @SpringBootTest
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
@@ -27,39 +27,56 @@ class OrderServiceImplTest {
     }
 
     @Test
-    @Sql(statements = "delete from orders")
     void getAll_shouldReturnZeroOrders() {
-        var orders = orderService.getAll();
+        var flow = orderService.getAll();
 
-        assertEquals(0, orders.size());
+        StepVerifier
+                .create(flow)
+                .assertNext(response -> assertEquals(0, response.size()))
+                .verifyComplete();
     }
 
     @Test
     void getAll_shouldReturnTwoOrders() {
-        itemService.modifyQuantity("3", 1L, "umb", ALPHA, 1, 5, PLUS);
-        itemService.modifyQuantity("3", 1L, "umb", ALPHA, 1, 5, PLUS);
-        itemService.buy("3");
-        var orders = orderService.getAll();
+        var flow = itemService.modifyQuantity("3", 1L, "umb", ALPHA, 1, 5, PLUS)
+                .then(Mono.defer(() -> itemService.modifyQuantity("3", 1L, "umb", ALPHA, 1, 5, PLUS)))
+                .then(Mono.defer(() -> itemService.buy("3")))
+                .then(Mono.defer(orderService::getAll));
 
-        assertEquals(1, orders.size());
-        assertEquals(1000, orders.getFirst().totalSum());
+        StepVerifier
+                .create(flow)
+                .assertNext(response -> {
+                    assertEquals(1, response.size());
+                    assertEquals(1000, response.getFirst().totalSum());
+                })
+                .verifyComplete();
     }
 
     @Test
     void get_shouldReturnOrder() {
-        itemService.modifyQuantity("3", 1L, "umb", ALPHA, 1, 5, PLUS);
-        itemService.modifyQuantity("3", 1L, "umb", ALPHA, 1, 5, PLUS);
-        itemService.buy("3");
-        var orders = orderService.getAll();
-        var orderId = orders.getFirst().id();
-        var returned = orderService.get(orderId, false);
+        var flow = itemService.modifyQuantity("3", 1L, "umb", ALPHA, 1, 5, PLUS)
+                .then(Mono.defer(() -> itemService.modifyQuantity("3", 1L, "umb", ALPHA, 1, 5, PLUS)))
+                .then(Mono.defer(() -> itemService.buy("3")))
+                .then(Mono.defer(orderService::getAll))
+                .flatMap(orders -> orderService.get(orders.getFirst().id(), false));
 
-        assertEquals(1000, returned.order().totalSum());
-        assertEquals("black umbrella", returned.order().items().getFirst().description());
+        StepVerifier
+                .create(flow)
+                .assertNext(response -> {
+                    assertEquals(1000, response.order().totalSum());
+                    assertEquals("black umbrella", response.order().items().getFirst().description());
+                })
+                .verifyComplete();
     }
 
     @Test
     void get_shouldThrowExceptionIfOrderNotFound() {
-        assertThrows(NotFoundException.class, () -> orderService.get(9999L, false));
+        var order = orderService.get(9999L, false);
+
+        StepVerifier
+                .create(order)
+                .expectErrorMatches(throwable -> throwable instanceof NotFoundException
+                        && throwable.getMessage().equals("Requested order was not found"))
+                .verify();
     }
 }
