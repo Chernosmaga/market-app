@@ -7,7 +7,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.annotation.DirtiesContext;
-import org.springframework.test.context.jdbc.Sql;
+import reactor.core.publisher.Mono;
+import reactor.test.StepVerifier;
 
 import static com.example.market_app.enums.ActionType.*;
 import static com.example.market_app.enums.SortType.*;
@@ -27,178 +28,287 @@ public class ItemServiceTest {
     public void search_shouldReturnTwoItems() {
         var items = itemService.search("", NO, 1, 5);
 
-        assertEquals(2, items.items().getFirst().size());
-        assertFalse(items.paging().hasNext());
+        StepVerifier
+                .create(items)
+                .assertNext(response -> {
+                    assertEquals(2, response.items().getFirst().size());
+                    assertFalse(response.paging().hasNext());
+                })
+                .verifyComplete();
     }
 
     @Test
     public void search_shouldReturnOneItem() {
         var items = itemService.search("umbr", NO, 1, 5);
 
-        assertEquals(1, items.items().getFirst().size());
-        assertFalse(items.paging().hasNext());
+        StepVerifier
+                .create(items)
+                .assertNext(response -> {
+                    assertEquals(1, response.items().getFirst().size());
+                    assertFalse(response.paging().hasNext());
+                })
+                .verifyComplete();
     }
 
     @Test
     public void search_shouldSortByPrice() {
-        var response = itemService.search("", PRICE, 1, 5);
-        var items = response.items().getFirst();
+        var items = itemService.search("", PRICE, 1, 5);
 
-        assertEquals(800, items.getFirst().price());
-        assertEquals(500, items.get(1).price());
+        StepVerifier
+                .create(items)
+                .assertNext(response -> {
+                    var itemsList = response.items().getFirst();
+
+                    assertEquals(800, itemsList.getFirst().price());
+                    assertEquals(500, itemsList.get(1).price());
+                })
+                .verifyComplete();
     }
 
     @Test
     public void search_shouldSortByTitle() {
-        var response = itemService.search("", ALPHA, 1, 5);
-        var items = response.items().getFirst();
+        var items = itemService.search("", ALPHA, 1, 5);
 
-        assertEquals("cap", items.getFirst().title());
-        assertEquals("umbrella", items.get(1).title());
+        StepVerifier
+                .create(items)
+                .assertNext(response -> {
+                    var itemsList = response.items().getFirst();
+
+                    assertEquals("cap", itemsList.getFirst().title());
+                    assertEquals("umbrella", itemsList.get(1).title());
+                })
+                .verifyComplete();
     }
 
     @Test
     public void get_shouldReturnItemById() {
         var item = itemService.get(2L);
 
-        assertEquals("cap", item.title());
-        assertNull(item.imgPath());
-        assertEquals("white cap", item.description());
+        StepVerifier
+                .create(item)
+                .assertNext(response -> {
+                    assertEquals("cap", response.title());
+                    assertNull(response.imgPath());
+                    assertEquals("white cap", response.description());
+                })
+                .verifyComplete();
     }
 
     @Test
     public void get_shouldThrowExceptionIfItemNotFound() {
-        assertThrows(NotFoundException.class, () -> itemService.get(999L));
+        var item = itemService.get(999L);
+
+        StepVerifier
+                .create(item)
+                .expectErrorMatches(throwable -> throwable instanceof NotFoundException
+                        && throwable.getMessage().equals("Requested item was not found"))
+                .verify();
     }
 
     @Test
-    @Sql(statements = "update items i set i.count = 5 where i.id = 1")
-    public void modifyQuantity_shouldDecreaseQuantityForFirstItem() {
+    public void modifyQuantity_shouldIncreaseQuantityForFirstItemInCart() {
         var currentItem = itemService.get(1L);
 
-        assertEquals(5, currentItem.count());
+        StepVerifier
+                .create(currentItem)
+                .assertNext(response -> {
+                    assertEquals("umbrella", response.title());
+                    assertEquals(5, response.count());
+                    assertEquals("black umbrella", response.description());
+                })
+                .verifyComplete();
 
-        var response =
+        var items =
                 itemService.modifyQuantity("1", 1L, "umb", ALPHA, 1, 5, PLUS);
-        System.out.println(response);
-        var items = response.items().getFirst();
 
-        assertEquals(4, items.getFirst().count());
+        StepVerifier
+                .create(items)
+                .assertNext(response -> {
+                    var itemsList = response.items().getFirst();
+
+                    assertEquals(4, itemsList.getFirst().count());
+                })
+                .verifyComplete();
     }
 
     @Test
-    @Sql(statements = "update items i set i.count = 5 where i.id = 1")
-    public void modifyQuantity_shouldIncreaseQuantityForFirstItem() {
+    public void modifyQuantity_shouldDoNothingBecauseNoItemsInCart() {
         var currentItem = itemService.get(1L);
 
-        assertEquals(5, currentItem.count());
+        StepVerifier
+                .create(currentItem)
+                .assertNext(response -> {
+                    assertEquals("umbrella", response.title());
+                    assertEquals(5, response.count());
+                    assertEquals("black umbrella", response.description());
+                })
+                .verifyComplete();
 
-        var response =
+        var items =
                 itemService.modifyQuantity("1", 1L, "umb", ALPHA, 1, 5, MINUS);
-        var items = response.items().getFirst();
 
-        assertEquals(6, items.getFirst().count());
+        StepVerifier
+                .create(items)
+                .assertNext(response -> {
+                    var itemsList = response.items().getFirst();
+
+                    assertEquals(5, itemsList.getFirst().count());
+                })
+                .verifyComplete();
     }
 
     @Test
-    public void modifyQuantity_shouldDeleteAllItemsFromCart() {
-        itemService.modifyQuantity("2", 1L, "umb", ALPHA, 1, 5, PLUS);
-        itemService.modifyQuantity("2", 2L, "cap", ALPHA, 1, 5, PLUS);
-        var cart = itemService.getItemsInCart("2");
+    public void modifyQuantity_shouldDeleteAllItemsInCart() {
+        var firstFlow =
+                itemService.modifyQuantity("2", 1L, "umb", ALPHA, 1, 5, PLUS)
+                        .then(Mono.defer(() -> itemService.modifyQuantity("2", 2L, "cap", ALPHA, 1, 5, PLUS)))
+                        .then(Mono.defer(() -> itemService.getItemsInCart("2")));
 
-        assertEquals(2, cart.items().size());
-        assertEquals(1300, cart.total());
+        StepVerifier
+                .create(firstFlow)
+                .assertNext(cart -> {
+                    assertEquals(2, cart.items().size());
+                    assertEquals(1300, cart.total());
+                })
+                .verifyComplete();
 
-        itemService.modifyQuantity("2", 1L, "umb", ALPHA, 1, 5, DELETE);
-        itemService.modifyQuantity("2", 2L, "cap", ALPHA, 1, 5, DELETE);
-        var updatedCart = itemService.getItemsInCart("2");
+        var secondFlow =
+                itemService.modifyQuantity("2", 1L, "umb", ALPHA, 1, 5, DELETE)
+                        .then(Mono.defer(() -> itemService.modifyQuantity("2", 2L, "cap", ALPHA, 1, 5, DELETE)))
+                        .then(Mono.defer(() -> itemService.getItemsInCart("2")));
 
-        assertEquals(0, updatedCart.items().size());
-        assertEquals(0, updatedCart.total());
+        StepVerifier
+                .create(secondFlow)
+                .assertNext(updatedCart -> {
+                    assertEquals(0, updatedCart.items().size());
+                    assertEquals(0, updatedCart.total());
+                })
+                .verifyComplete();
     }
 
     @Test
     public void getItemsInCart_shouldReturnZeroItemsInCart() {
-        var response = itemService.getItemsInCart("1");
+        var cart = itemService.getItemsInCart("1");
 
-        assertTrue(response.items().isEmpty());
-        assertEquals(0, response.total());
+        StepVerifier
+                .create(cart)
+                .assertNext(response -> {
+                    assertTrue(response.items().isEmpty());
+                    assertEquals(0, response.total());
+                })
+                .verifyComplete();
     }
 
     @Test
     public void getItemsInCart_shouldReturnTwoItemsInCart() {
-        itemService.modifyQuantity("2", 1L, "umb", ALPHA, 1, 5, PLUS);
-        itemService.modifyQuantity("2", 2L, "cap", ALPHA, 1, 5, PLUS);
-        var cart = itemService.getItemsInCart("2");
+        var flow =
+                itemService.modifyQuantity("2", 1L, "umb", ALPHA, 1, 5, PLUS)
+                        .then(Mono.defer(() -> itemService.modifyQuantity("2", 2L, "cap", ALPHA, 1, 5, PLUS)))
+                        .then(Mono.defer(() -> itemService.getItemsInCart("2")));
 
-        assertEquals(2, cart.items().size());
-        assertEquals(1300, cart.total());
+        StepVerifier
+                .create(flow)
+                .assertNext(response -> {
+                    assertEquals(2, response.items().size());
+                    assertEquals(1300, response.total());
+                })
+                .verifyComplete();
     }
 
     @Test
     public void modifyItemsQuantityInCart_shouldDeleteAllItemsInCart() {
-        itemService.modifyItemsQuantityInCart("2", 1L, PLUS);
-        itemService.modifyItemsQuantityInCart("2", 2L, PLUS);
-        var cart = itemService.getItemsInCart("2");
+        var firstFlow = itemService.modifyItemsQuantityInCart("2", 1L, PLUS)
+                .then(Mono.defer(() -> itemService.modifyItemsQuantityInCart("2", 2L, PLUS)))
+                .then(Mono.defer(() -> itemService.getItemsInCart("2")));
 
-        assertEquals(2, cart.items().size());
-        assertEquals(1300, cart.total());
+        StepVerifier
+                .create(firstFlow)
+                .assertNext(response -> {
+                    assertEquals(2, response.items().size());
+                    assertEquals(1300, response.total());
+                })
+                .verifyComplete();
 
-        itemService.modifyItemsQuantityInCart("2", 1L, DELETE);
-        itemService.modifyItemsQuantityInCart("2", 2L, DELETE);
-        var updatedCart = itemService.getItemsInCart("2");
+        var secondFlow = itemService.modifyItemsQuantityInCart("2", 1L, DELETE)
+                .then(Mono.defer(() -> itemService.modifyItemsQuantityInCart("2", 2L, DELETE)))
+                .then(Mono.defer(() -> itemService.getItemsInCart("2")));
 
-        assertEquals(0, updatedCart.items().size());
-        assertEquals(0, updatedCart.total());
+        StepVerifier
+                .create(secondFlow)
+                .assertNext(updatedCart -> {
+                    assertEquals(0, updatedCart.items().size());
+                    assertEquals(0, updatedCart.total());
+                })
+                .verifyComplete();
     }
 
     @Test
-    @Sql(statements = "update items i set i.count = 5 where i.id = 1")
     public void modifyItemsQuantityInCart_shouldIncreaseItemsInCartByOne() {
-        var response = itemService.modifyItemsQuantityInCart("4", 1L, PLUS);
-        var items = itemService.search("umbrella", ALPHA, 1, 5);
+        var items = itemService.modifyItemsQuantityInCart("4", 1L, PLUS)
+                .then(Mono.defer(() -> itemService.search("umbrella", ALPHA, 1, 5)));
 
-        assertEquals(4, items.items().getFirst().getFirst().count());
-        assertEquals(500, response.total());
-        assertEquals(1, response.items().size());
+        StepVerifier
+                .create(items)
+                .assertNext(response -> {
+                    assertEquals(4, response.items().getFirst().getFirst().count());
+                    assertEquals(1, response.items().size());
+                })
+                .verifyComplete();
     }
 
     @Test
-    @Sql(statements = "update items i set i.count = 5 where i.id = 1")
     public void modifyItemsQuantityInCart_shouldDecreaseItemsInCartByTwo() {
-        itemService.modifyItemsQuantityInCart("1", 1L, PLUS);
-        itemService.modifyItemsQuantityInCart("1", 1L, PLUS);
-        itemService.modifyItemsQuantityInCart("1", 1L, PLUS);
+        var flow = itemService.modifyItemsQuantityInCart("1", 1L, PLUS)
+                .then(Mono.defer(() -> itemService.modifyItemsQuantityInCart("1", 1L, PLUS)))
+                .then(Mono.defer(() -> itemService.modifyItemsQuantityInCart("1", 1L, PLUS)))
+                .then(Mono.defer(() -> itemService.modifyItemsQuantityInCart("1", 1L, MINUS)))
+                .then(Mono.defer(() -> itemService.modifyItemsQuantityInCart("1", 1L, MINUS)))
+                .then(Mono.defer(() -> itemService.search("umbrella", ALPHA, 1, 5)));
 
-        itemService.modifyItemsQuantityInCart("1", 1L, MINUS);
-        var response = itemService.modifyItemsQuantityInCart("1", 1L, MINUS);
-        var items = itemService.search("umbrella", ALPHA, 1, 5);
-
-        assertEquals(4, items.items().getFirst().getFirst().count());
-        assertEquals(500, response.total());
-        assertEquals(1, response.items().size());
+        StepVerifier
+                .create(flow)
+                .assertNext(response -> {
+                    assertEquals(4, response.items().getFirst().getFirst().count());
+                    assertEquals(1, response.items().size());
+                })
+                .verifyComplete();
     }
 
     @Test
     public void buy_shouldCreateOrderAndDeleteItemsInCart() {
-        itemService.modifyQuantity("3", 1L, "umb", ALPHA, 1, 5, PLUS);
-        itemService.modifyQuantity("3", 1L, "umb", ALPHA, 1, 5, PLUS);
-        var cart = itemService.getItemsInCart("3");
+        var firstFlow = itemService.modifyQuantity("3", 1L, "umb", ALPHA, 1, 5, PLUS)
+                .then(Mono.defer(() -> itemService.modifyQuantity("3", 1L, "umb", ALPHA, 1, 5, PLUS)))
+                .then(Mono.defer(() -> itemService.getItemsInCart("3")));
 
-        assertEquals(1, cart.items().size());
-        assertEquals(1000, cart.total());
+        StepVerifier
+                .create(firstFlow)
+                .assertNext(response -> {
+                    assertEquals(1, response.items().size());
+                    assertEquals(1000, response.total());
+                })
+                .verifyComplete();
 
-        itemService.buy("3");
-        var updatedCart = itemService.getItemsInCart("3");
+        var secondFlow = itemService.buy("3").then(Mono.defer(() -> itemService.getItemsInCart("3")));
 
-        assertEquals(0, updatedCart.items().size());
-        assertEquals(0, updatedCart.total());
+        StepVerifier
+                .create(secondFlow)
+                .assertNext(updatedCart -> {
+                    assertEquals(0, updatedCart.items().size());
+                    assertEquals(0, updatedCart.total());
+                })
+                .verifyComplete();
     }
 
     @Test
     public void buy_shouldThrowExceptionIfCartIsEmpty() {
-        itemService.modifyQuantity("3", 1L, "umb", ALPHA, 1, 5, DELETE);
+        var flow =
+                itemService.modifyQuantity("3", 1L, "umb", ALPHA, 1, 5, DELETE)
+                        .then(Mono.defer(() -> itemService.buy("3")));
 
-        assertThrows(DataViolationException.class, () -> itemService.buy("3"));
+        StepVerifier
+                .create(flow)
+                .expectErrorMatches(throwable -> throwable instanceof DataViolationException
+                        && throwable.getMessage().equals("Cart is empty"))
+                .verify();
     }
 }

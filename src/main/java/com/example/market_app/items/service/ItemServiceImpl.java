@@ -3,11 +3,12 @@ package com.example.market_app.items.service;
 import com.example.market_app.enums.ActionType;
 import com.example.market_app.enums.SortType;
 import com.example.market_app.exception.DataViolationException;
+import com.example.market_app.files.model.File;
+import com.example.market_app.files.repository.FileRepository;
 import com.example.market_app.items.dto.CartResponseDto;
 import com.example.market_app.items.dto.ItemPaginationResponseDto;
 import com.example.market_app.items.dto.ItemResponseDto;
 import com.example.market_app.items.dto.PaginationResponseDto;
-import com.example.market_app.items.mapper.ItemMapper;
 import com.example.market_app.items.model.Item;
 import com.example.market_app.items.repository.ItemRepository;
 import com.example.market_app.orders.dto.CartItem;
@@ -17,18 +18,21 @@ import com.example.market_app.orders.repository.OrderItemRepository;
 import com.example.market_app.orders.repository.OrderRepository;
 import com.example.market_app.utils.UtilService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 
 import java.time.LocalDateTime;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -37,156 +41,245 @@ public class ItemServiceImpl implements ItemService {
     private final OrderRepository orderRepository;
     private final OrderItemRepository orderItemRepository;
     private final UtilService utilService;
-    private final ItemMapper itemMapper;
+    private final FileRepository fileRepository;
 
     private final Lock lock = new ReentrantLock(true);
     private final Map<String, Map<Long, CartItem>> carts = new ConcurrentHashMap<>();
 
     @Override
-    public ItemPaginationResponseDto search(String search, SortType sortType, int pageNumber, int pageSize) {
+    public Mono<ItemPaginationResponseDto> search(String search, SortType sortType, int pageNumber, int pageSize) {
         return searchItems(search, sortType, pageNumber, pageSize);
     }
 
     @Override
-    @Transactional
-    public ItemPaginationResponseDto modifyQuantity(String sessionId,
+    public Mono<ItemPaginationResponseDto> modifyQuantity(String sessionId,
                                                     Long id,
                                                     String search,
                                                     SortType sort,
                                                     int pageNumber,
                                                     int pageSize,
                                                     ActionType action) {
-        modify(sessionId, id, action);
-        return searchItems(search, sort, pageNumber, pageSize);
+        return modify(sessionId, id, action).then(Mono.defer(() -> searchItems(search, sort, pageNumber, pageSize)));
     }
 
     @Override
-    public ItemResponseDto get(Long id) {
-        return itemMapper.toItemResponseDto(utilService.findItem(id));
+    public Mono<ItemResponseDto> get(Long id) {
+        return utilService.findItem(id)
+                .flatMap(item -> Mono.justOrEmpty(item.getFileId())
+                        .flatMap(fileRepository::findById)
+                        .map(File::getFileUrl)
+                        .map(fileUrl -> new ItemResponseDto(
+                                item.getId(),
+                                item.getTitle(),
+                                item.getDescription(),
+                                fileUrl,
+                                item.getPrice(),
+                                item.getCount()))
+                        .defaultIfEmpty(new ItemResponseDto(
+                                item.getId(),
+                                item.getTitle(),
+                                item.getDescription(),
+                                null,
+                                item.getPrice(),
+                                item.getCount())));
     }
 
     @Override
-    public CartResponseDto getItemsInCart(String sessionId) {
+    public Mono<CartResponseDto> getItemsInCart(String sessionId) {
         return getOrCreateCart(sessionId);
     }
 
     @Override
-    @Transactional
-    public CartResponseDto modifyItemsQuantityInCart(String sessionId, Long id, ActionType actionType) {
-        modify(sessionId, id, actionType);
-        return getOrCreateCart(sessionId);
+    public Mono<CartResponseDto> modifyItemsQuantityInCart(String sessionId, Long id, ActionType actionType) {
+        return modify(sessionId, id, actionType).then(Mono.defer(() -> getOrCreateCart(sessionId)));
     }
 
     @Override
-    @Transactional(rollbackFor = DataViolationException.class)
-    public Long buy(String sessionId) {
+    public Mono<Long> buy(String sessionId) {
         lock.lock();
-        Long orderId;
+        Mono<Long> orderId;
         try {
             Map<Long, CartItem> cartItems = carts.get(sessionId);
-            if (cartItems == null) throw new DataViolationException("Cart is empty");
+            if (cartItems.isEmpty()) throw new DataViolationException("Cart is empty");
             Order order = new Order();
-            var itemsForOrder = orderItemRepository.saveAll(cartItems.values().stream()
-                    .map(i -> {
-                        Optional<Item> optItem = itemRepository.findById(i.itemId());
-                        return optItem.map(item -> new OrderItem(null, item, i.purchasedPrice(),
-                                        i.quantity(), LocalDateTime.now()))
-                                .orElse(null);
-                    }).filter(Objects::nonNull).toList());
-            order.setItems(itemsForOrder);
-            order.setTotal(itemsForOrder.stream().mapToLong(OrderItem::getPriceAtPurchase).sum());
 
-            Order saved = orderRepository.save(order);
-            orderId = saved.getId();
-            carts.remove(sessionId);
+            orderId = orderRepository.save(order)
+                    .flatMap(saved -> {
+                        var itemsFlux = Flux.fromIterable(cartItems.values())
+                                .flatMap(cartItem -> itemRepository.findById(cartItem.itemId())
+                                        .switchIfEmpty(Mono.empty())
+                                        .map(i -> new OrderItem(null,
+                                                i.getId(),
+                                                saved.getId(),
+                                                cartItem.purchasedPrice(),
+                                                cartItem.quantity(),
+                                                LocalDateTime.now()))).cache();
+                        var savedItemsMono = orderItemRepository.saveAll(itemsFlux).collectList();
+                        var total = itemsFlux.map(OrderItem::getPriceAtPurchase).reduce(Long::sum);
+
+                        return Mono.zip(savedItemsMono, total)
+                                .flatMap(tuple -> {
+                                    saved.setTotal(tuple.getT2());
+                                    saved.setItems(tuple.getT1());
+                                    return orderRepository.save(saved);
+                                });
+                    }).doOnSuccess(_ -> carts.remove(sessionId)).map(Order::getId);
         } finally {
             lock.unlock();
         }
         return orderId;
     }
 
-    private ItemPaginationResponseDto searchItems(String search, SortType sortType, int pageNumber, int pageSize) {
-        Sort sort = switch (sortType) {
+    private Mono<ItemPaginationResponseDto> searchItems(String search, SortType sortType, int pageNumber, int pageSize) {
+        var sort = switch (sortType) {
             case ALPHA -> Sort.by(Sort.Direction.ASC, "title");
             case PRICE -> Sort.by(Sort.Direction.DESC, "price");
             default -> Sort.by(Sort.Direction.ASC, "id");
         };
-        Page<Item> items =
-                itemRepository.searchItems(search, PageRequest.of(pageNumber - 1, pageSize, sort));
+        var pageable = PageRequest.of(pageNumber - 1, pageSize, sort);
+        var items = itemRepository
+                .findByDescriptionContainingIgnoreCaseOrTitleContainingIgnoreCase(search, search, pageable)
+                .collectList();
 
-        List<List<ItemResponseDto>> groupedItems =
-                partitionList(items.stream().map(itemMapper::toItemResponseDto).toList(), 3);
+        var count = itemRepository.countByDescriptionContainingIgnoreCaseOrTitleContainingIgnoreCase(search, search);
 
-        return new ItemPaginationResponseDto(
-                groupedItems,
-                search, sortType, new PaginationResponseDto(
-                pageSize, pageNumber, items.hasPrevious(), items.hasNext()));
+        return Mono.zip(items, count)
+                .flatMap(tuple -> {
+                    var itemsList = tuple.getT1();
+                    var page = new PageImpl<>(itemsList, pageable, tuple.getT2());
+                    var fileIds = itemsList.stream().map(Item::getFileId).filter(Objects::nonNull).distinct().toList();
+                    Mono<Map<Long, File>> files = fileIds.isEmpty()
+                            ? Mono.just(Map.of())
+                            : fileRepository.findAllById(fileIds).collectMap(File::getId);
+
+                    return files.map(filesMap -> {
+                        var groupedList = partitionListSync(itemsList, 3)
+                                .stream()
+                                .map(list -> list.stream()
+                                        .map(i -> {
+                                            var file = i.getFileId() != null ? filesMap.get(i.getFileId()) : null;
+
+                                            return new ItemResponseDto(
+                                                    i.getId(),
+                                                    i.getTitle(),
+                                                    i.getDescription(),
+                                                    file != null ? file.getFileUrl() : null,
+                                                    i.getPrice(),
+                                                    i.getCount());
+                                        }).toList())
+                                .toList();
+
+                        return new ItemPaginationResponseDto(
+                                groupedList,
+                                search,
+                                sortType,
+                                new PaginationResponseDto(
+                                        pageSize,
+                                        pageNumber,
+                                        page.hasPrevious(),
+                                        page.hasNext()));
+                    });
+                });
     }
 
-    private void modify(String sessionId, Long itemId, ActionType actionType) {
-        lock.lock();
-        try {
-            Item item = utilService.findItem(itemId);
-            Map<Long, CartItem> itemsInCart = carts.get(sessionId);
-            if (itemsInCart == null) itemsInCart = new HashMap<>();
-            CartItem itemInCart = itemsInCart.get(item.getId());
-            if (itemInCart == null) itemInCart = new CartItem(item.getId(), 0L, 0);
+    private Mono<Void> modify(String sessionId, Long itemId, ActionType actionType) {
+        return utilService.findItem(itemId).flatMap(item -> {
+            var itemsInCart = carts.computeIfAbsent(sessionId, _ -> new ConcurrentHashMap<>());
+            var cartItem = itemsInCart
+                    .getOrDefault(item.getId(), new CartItem(item.getId(), 0L, 0));
+
+            Mono<Item> updated;
 
             switch (actionType) {
                 case PLUS -> {
                     if (item.getCount() == 0) throw new DataViolationException("No items available");
                     item.setCount(item.getCount() - 1);
-                    itemsInCart.put(item.getId(), new CartItem(item.getId(),
-                            item.getPrice() + itemInCart.purchasedPrice(),
-                            itemInCart.quantity() + 1));
+                    itemsInCart.put(item.getId(), new CartItem(
+                            item.getId(),
+                            item.getPrice() + cartItem.purchasedPrice(),
+                            cartItem.quantity() + 1));
+
                     carts.put(sessionId, itemsInCart);
+                    updated = itemRepository.save(item);
                 }
                 case MINUS -> {
-                    item.setCount(item.getCount() + 1);
-                    itemsInCart.put(item.getId(), new CartItem(item.getId(),
-                            itemInCart.purchasedPrice() - item.getPrice(),
-                            itemInCart.quantity() - 1));
-                    carts.put(sessionId, itemsInCart);
+                    if (cartItem.quantity() > 0) {
+                        item.setCount(item.getCount() + 1);
+                        var newQty = cartItem.quantity() - 1;
+                        if (newQty == 0) {
+                            itemsInCart.remove(item.getId());
+                        } else {
+                            itemsInCart.put(item.getId(), new CartItem(
+                                    item.getId(),
+                                    cartItem.purchasedPrice() - item.getPrice(),
+                                    newQty
+                            ));
+                        }
+                        updated = itemRepository.save(item);
+                    } else {
+                        updated = Mono.just(item);
+                    }
                 }
                 case DELETE -> {
-                    for (CartItem ca : itemsInCart.values()) {
-                        itemRepository.updateItemQuantity(ca.itemId(), ca.quantity());
+                    if (cartItem.quantity() > 0) {
+                        item.setCount(item.getCount() + cartItem.quantity());
+                        itemsInCart.remove(item.getId());
+                        updated = itemRepository.save(item);
+                    } else {
+                        updated = Mono.just(item);
                     }
-                    itemsInCart.remove(item.getId());
                 }
+
+                default -> updated = Mono.just(item);
             }
 
-            itemRepository.save(item);
-        } finally {
-            lock.unlock();
-        }
+            return updated.then(Mono.empty());
+        });
     }
 
-    private CartResponseDto getOrCreateCart(String sessionId) {
-        Map<Long, CartItem> items = carts.get(sessionId);
+    private Mono<CartResponseDto> getOrCreateCart(String sessionId) {
+        var cartItems = carts.get(sessionId);
 
-        if (items == null) return new CartResponseDto(List.of(), 0L);
+        if (cartItems == null || cartItems.isEmpty()) return Mono.just(new CartResponseDto(List.of(), 0L));
 
-        return new CartResponseDto(
-                items.values().stream()
-                        .map(i -> {
-                            Optional<Item> optItem = itemRepository.findById(i.itemId());
-                            return optItem.map(item -> new ItemResponseDto(item.getId(),
-                                            item.getTitle(),
-                                            item.getDescription(),
-                                            item.getFile() != null ? item.getFile().getFileUrl() : null,
-                                            i.purchasedPrice(),
-                                            i.quantity()))
-                                    .orElse(null);
-                        })
-                        .filter(Objects::nonNull)
-                        .collect(Collectors.toCollection(ArrayList::new)),
-                items.values().stream().mapToLong(CartItem::purchasedPrice).sum());
+        var itemIds = Flux.fromIterable(cartItems.values()).map(CartItem::itemId);
+
+        return itemRepository.findAllById(itemIds)
+                .collectList()
+                .flatMap(items -> {
+                    var fileIds = items.stream().map(Item::getFileId).filter(Objects::nonNull).distinct().toList();
+
+                    return fileRepository.findAllById(fileIds)
+                            .collectMap(File::getId)
+                            .map(filesMap -> {
+                                var dtoList = items.stream()
+                                        .map(item -> {
+                                            var file = item.getFileId() != null ? filesMap.get(item.getFileId()) : null;
+                                            var cartItem = cartItems.get(item.getId());
+
+                                            return new ItemResponseDto(
+                                                    item.getId(),
+                                                    item.getTitle(),
+                                                    item.getDescription(),
+                                                    file != null ? file.getFileUrl() : null,
+                                                    cartItem != null ? cartItem.purchasedPrice() : 0L,
+                                                    cartItem != null ? cartItem.quantity() : 0
+                                            );
+                                        })
+                                        .toList();
+
+                                long total = dtoList.stream()
+                                        .mapToLong(ItemResponseDto::price)
+                                        .sum();
+
+                                return new CartResponseDto(dtoList, total);
+                            });
+                });
     }
 
-    private <T> List<List<T>> partitionList(List<T> list, int size) {
+    private <T> List<List<T>> partitionListSync(List<T> list, int size) {
         if (list == null || list.isEmpty()) {
-            return Collections.emptyList();
+            return new ArrayList<>();
         }
 
         List<List<T>> partitions = new ArrayList<>();
