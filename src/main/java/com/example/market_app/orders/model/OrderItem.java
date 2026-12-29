@@ -1,34 +1,32 @@
 package com.example.market_app.orders.model;
 
-import com.example.market_app.items.model.Item;
-import jakarta.persistence.*;
+
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.relational.core.mapping.Column;
+import org.springframework.data.relational.core.mapping.Table;
 
 import java.time.LocalDateTime;
 
-import static jakarta.persistence.GenerationType.IDENTITY;
-
 @Data
-@Entity
-@Table(name = "order_items")
+@Table("order_items")
 @AllArgsConstructor
 @NoArgsConstructor
 public class OrderItem {
     @Id
-    @GeneratedValue(strategy = IDENTITY)
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "item_id")
-    private Item item;
+    private Long itemId;
 
-    @Column(name = "price_at_purchase")
+    private Long orderId;
+
+    @Column("price_at_purchase")
     private Long priceAtPurchase;
 
     private Integer quantity;
 
-    @Column(name = "purchased_at")
+    @Column("purchased_at")
     private LocalDateTime purchasedAt;
 }

@@ -1,23 +1,21 @@
 package com.example.market_app.files.model;
 
-import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-
-import static jakarta.persistence.GenerationType.IDENTITY;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.relational.core.mapping.Column;
+import org.springframework.data.relational.core.mapping.Table;
 
 @Data
-@Entity
-@Table(name = "files")
+@Table("files")
 @AllArgsConstructor
 @NoArgsConstructor
 public class File {
     @Id
-    @GeneratedValue(strategy = IDENTITY)
     private Long id;
 
-    @Column(name = "file_url")
+    @Column("file_url")
     private String fileUrl;
 
     private String filename;

@@ -6,12 +6,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.transaction.annotation.Transactional;
+import reactor.test.StepVerifier;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest
-@Transactional
 public class FileServiceTest {
     private final FileService fileService;
 
@@ -28,22 +28,51 @@ public class FileServiceTest {
 
     @Test
     public void save_shouldSaveFile() {
-        var saved = fileService.save(2L, MOCK_MULTIPART);
+        var file = fileService.save(1L, MOCK_MULTIPART);
 
-        assertNotNull(saved);
-        assertTrue(saved.getFilename().contains("test2.jpeg"));
+        StepVerifier
+                .create(file)
+                .assertNext(saved -> {
+                    assertEquals("images/test2.jpeg", saved.getFileUrl());
+                    assertTrue(saved.getFilename().endsWith("_test2.jpeg"));
+                })
+                .verifyComplete();
     }
 
     @Test
     public void save_shouldThrowExceptionIfItemNotFound() {
-        assertThrows(NotFoundException.class, () -> fileService.save(999L, MOCK_MULTIPART));
+        var file = fileService.save(999L, MOCK_MULTIPART);
+
+        StepVerifier
+                .create(file)
+                .expectErrorMatches(throwable -> throwable instanceof NotFoundException
+                        && throwable.getMessage().equals("Requested item was not found"))
+                .verify();
     }
 
     @Test
     public void save_shouldReplaceSavedFile() {
-        var saved = fileService.save(1L, MOCK_MULTIPART);
+        var file = fileService.save(1L, MOCK_MULTIPART);
+        var updated = fileService.save(1L, new MockMultipartFile(
+                        "test3.jpeg",
+                        "test3.jpeg",
+                        "image/jpeg",
+                        new byte[] {0, 1, 2, 3}));
 
-        assertNotNull(saved);
-        assertTrue(saved.getFilename().contains("test2.jpeg"));
+        StepVerifier
+                .create(file)
+                .assertNext(firstSaved -> {
+                    assertEquals("images/test2.jpeg", firstSaved.getFileUrl());
+                    assertTrue(firstSaved.getFilename().endsWith("_test2.jpeg"));
+                })
+                .verifyComplete();
+
+        StepVerifier
+                .create(updated)
+                .assertNext(secondSaved -> {
+                    assertEquals("images/test3.jpeg", secondSaved.getFileUrl());
+                    assertTrue(secondSaved.getFilename().endsWith("_test3.jpeg"));
+                })
+                .verifyComplete();
     }
 }
