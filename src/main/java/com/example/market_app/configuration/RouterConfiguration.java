@@ -16,8 +16,9 @@ public class RouterConfiguration {
     public RouterFunction<ServerResponse> itemRouter(ItemHandler itemHandler) {
         return RouterFunctions.route()
                 .path("/items", builder -> builder
-                        .GET("/{id}", itemHandler::modifyQuantity)
-                        .GET("", itemHandler::search))
+                        .POST("/{id}", itemHandler::modifyQuantity)
+                        .GET("", itemHandler::search)
+                        .GET("/{id}", itemHandler::get))
                 .build();
     }
 
